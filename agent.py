@@ -286,7 +286,11 @@ def handle(updates, started):
                           "Добавь его в Secrets репозитория как TELEGRAM_ALLOWED_USER.")
             continue
         if user_id != ALLOWED_USER:
-            continue  # чужим молчим
+            print(f"Сообщение не от владельца: id ...{user_id[-3:]} (длина {len(user_id)}), "
+                  f"в секрете ...{ALLOWED_USER[-3:]} (длина {len(ALLOWED_USER)})")
+            send(chat_id, f"Твой ID {user_id} не совпадает с TELEGRAM_ALLOWED_USER в GitHub. "
+                          "Обнови секрет этим числом.")
+            continue
         if text in ("/start", "/help"):
             send(chat_id, "Я BVM. Пиши задачу обычным текстом. /memory — что я о тебе помню.")
             continue
