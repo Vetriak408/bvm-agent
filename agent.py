@@ -26,7 +26,7 @@ MAX_STEPS = 8          # сколько раз агент может вызва�
 MAX_RUN_SECONDS = 270  # чтобы запуск не съедал лишние минуты Actions
 
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-ALLOWED_USER = os.environ.get("TELEGRAM_ALLOWED_USER", "").strip()
+ALLOWED_USER = re.sub(r"\D", "", os.environ.get("TELEGRAM_ALLOWED_USER", ""))  # только цифры
 OWNER_NAME = os.environ.get("OWNER_NAME", "").strip() or "владелец"
 TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
 
