@@ -246,10 +246,12 @@ def main():
         me = tg("getMe")["result"]
         wh = tg("getWebhookInfo")["result"]
         print(f"Бот: @{me.get('username')} | webhook: {wh.get('url') or 'нет'} | "
-              f"ожидает: {wh.get('pending_update_count')}")
+              f"ожидает: {wh.get('pending_update_count')} | фильтр: {wh.get('allowed_updates')}")
     except Exception as e:
         print("Диагностика не удалась:", e)
-    updates = tg("getUpdates", timeout=0).get("result", [])
+    # явно просим обычные сообщения: сбрасывает фильтр, если его поставила другая программа
+    updates = tg("getUpdates", timeout=0,
+                 allowed_updates=["message", "edited_message"]).get("result", [])
     if not updates:
         print("Новых сообщений нет.")
         return
