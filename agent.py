@@ -266,7 +266,8 @@ def main():
             continue
         if updates:
             offset = updates[-1]["update_id"] + 1
-            print(f"Получено сообщений: {len(updates)}")
+            print(f"Получено сообщений: {len(updates)}: "
+                  + "; ".join(((u.get('message') or {}).get('text') or '')[:40] for u in updates))
             handle(updates, started)
     print("Цикл ожидания закончен.")
 
@@ -296,8 +297,11 @@ def handle(updates, started):
             send(chat_id, "Очередь длинная, это сообщение разберу в следующем запуске — пришли его ещё раз.")
             continue
         try:
-            send(chat_id, think(text))
+            answer = think(text)
+            print("Ответ готов, символов:", len(answer))
+            send(chat_id, answer)
         except Exception as e:
+            print("Ошибка ответа:", e)
             send(chat_id, f"Не смог ответить: {e}")
 
 

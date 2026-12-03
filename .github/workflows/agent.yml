@@ -33,4 +33,4 @@ jobs:
           BACKUP_API_URL: ${{ secrets.BACKUP_API_URL }}
           BACKUP_API_KEY: ${{ secrets.BACKUP_API_KEY }}
           BACKUP_MODEL: ${{ secrets.BACKUP_MODEL }}
-        run: python agent.py
+        run: python -u agent.py
