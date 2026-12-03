@@ -1,4 +1,4 @@
-"""BVM — личный ИИ-агент Тихона в Telegram.
+"""BVM — личный ИИ-агент в Telegram.
 
 Запускается по расписанию через GitHub Actions:
 1. забирает новые сообщения у Telegram-бота;
@@ -6,27 +6,28 @@
 3. при необходимости ищет в интернете, читает страницы и пишет в память;
 4. отвечает в Telegram.
 
+Память хранится в закреплённом сообщении в чате с ботом, а не в репозитории,
+поэтому репозиторий можно держать публичным (тогда Actions бесплатны без лимита).
+
 Только стандартная библиотека Python — ставить ничего не нужно.
 """
 
 import json
 import os
 import re
-import sys
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
-from pathlib import Path
 
-ROOT = Path(__file__).parent
-MEMORY_FILE = ROOT / "memory.md"
-MAX_MEMORY_CHARS = 6000
+MEMORY_HEADER = "🧠 Память BVM"
+MAX_MEMORY_CHARS = 3800  # лимит сообщения Telegram 4096
 MAX_STEPS = 8          # сколько раз агент может вызвать инструменты на одну задачу
 MAX_RUN_SECONDS = 240  # чтобы запуск не съедал лишние минуты Actions
 
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 ALLOWED_USER = os.environ.get("TELEGRAM_ALLOWED_USER", "").strip()
+OWNER_NAME = os.environ.get("OWNER_NAME", "").strip() or "владелец"
 TAVILY_KEY = os.environ.get("TAVILY_API_KEY", "")
 
 # Мозги по порядку. Каждый — OpenAI-совместимый API. Пустые ключи пропускаются.
@@ -45,11 +46,11 @@ MODELS = [
     },
 ]
 
-SYSTEM_PROMPT = """Ты BVM — личный ИИ-агент Тихона. Отвечай по-русски, по-человечески, без шаблонов и воды.
+SYSTEM_PROMPT = """Ты BVM — личный ИИ-агент. Твоего владельца зовут {owner}. Отвечай по-русски, по-человечески, без шаблонов и воды.
 Разбирай именно его ситуацию. Если не знаешь или не проверил — скажи прямо, не выдумывай.
 Для свежих фактов, цен, новостей и всего, что могло измениться, используй web_search и fetch_url,
 сверяйся с первоисточниками, в том числе на других языках, и указывай ссылки.
-Если узнал о Тихоне что-то долговременное (предпочтение, факт, решение) — сохрани через remember.
+Если узнал о владельце что-то долговременное (предпочтение, факт, решение) — сохрани через remember.
 Ничего платного не покупай и не оформляй. Telegram: пиши коротко, без markdown-таблиц.
 
 Твоя память (заметки из прошлых разговоров):
@@ -86,7 +87,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "remember",
-            "description": "Сохранить в долговременную память одну короткую заметку о Тихоне или его делах.",
+            "description": "Сохранить в долговременную память одну короткую заметку о владельце или его делах.",
             "parameters": {
                 "type": "object",
                 "properties": {"note": {"type": "string"}},
@@ -121,11 +122,16 @@ def send(chat_id, text):
            disable_web_page_preview=True)
 
 
-# ---------- память ----------
+# ---------- память (закреплённое сообщение в Telegram) ----------
 
 def load_memory():
-    if MEMORY_FILE.exists():
-        return MEMORY_FILE.read_text(encoding="utf-8")[-MAX_MEMORY_CHARS:]
+    try:
+        pinned = tg("getChat", chat_id=ALLOWED_USER)["result"].get("pinned_message") or {}
+        text = pinned.get("text", "")
+        if text.startswith(MEMORY_HEADER):
+            return text[len(MEMORY_HEADER):].strip() or "(пока пусто)"
+    except Exception as e:
+        print("Память не прочиталась:", e)
     return "(пока пусто)"
 
 
@@ -133,9 +139,16 @@ def remember(note):
     note = note.strip().replace("\n", " ")[:300]
     if not note:
         return "Пустая заметка не сохранена."
+    current = load_memory()
+    lines = [] if current == "(пока пусто)" else current.splitlines()
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    with MEMORY_FILE.open("a", encoding="utf-8") as f:
-        f.write(f"- [{stamp}] {note}\n")
+    lines.append(f"- [{stamp}] {note}")
+    while len("\n".join(lines)) > MAX_MEMORY_CHARS and len(lines) > 1:
+        lines.pop(0)  # самые старые заметки уходят первыми
+    msg = tg("sendMessage", chat_id=ALLOWED_USER, disable_notification=True,
+             text=MEMORY_HEADER + "\n" + "\n".join(lines))["result"]
+    tg("pinChatMessage", chat_id=ALLOWED_USER, message_id=msg["message_id"],
+       disable_notification=True)
     return "Сохранено."
 
 
@@ -202,7 +215,7 @@ def chat(messages):
 def think(user_text):
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT.format(
-            memory=load_memory(), now=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))},
+            owner=OWNER_NAME, memory=load_memory(), now=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))},
         {"role": "user", "content": user_text},
     ]
     for _ in range(MAX_STEPS):
@@ -226,7 +239,8 @@ def think(user_text):
 
 def main():
     if not TG_TOKEN:
-        sys.exit("Нет TELEGRAM_BOT_TOKEN — добавь его в Secrets репозитория.")
+        print("Бот ещё не настроен: нет TELEGRAM_BOT_TOKEN в Secrets. Пропускаю запуск.")
+        return
     started = time.time()
     updates = tg("getUpdates", timeout=0).get("result", [])
     if not updates:
