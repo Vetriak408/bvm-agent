@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 MEMORY_HEADER = "🧠 Память BVM"
 MAX_MEMORY_CHARS = 3800  # лимит сообщения Telegram 4096
 MAX_STEPS = 8          # сколько раз агент может вызвать инструменты на одну задачу
-MAX_RUN_SECONDS = 240  # чтобы запуск не съедал лишние минуты Actions
+MAX_RUN_SECONDS = 270  # чтобы запуск не съедал лишние минуты Actions
 
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 ALLOWED_USER = os.environ.get("TELEGRAM_ALLOWED_USER", "").strip()
@@ -249,16 +249,29 @@ def main():
               f"ожидает: {wh.get('pending_update_count')} | фильтр: {wh.get('allowed_updates')}")
     except Exception as e:
         print("Диагностика не удалась:", e)
-    # явно просим обычные сообщения: сбрасывает фильтр, если его поставила другая программа
-    updates = tg("getUpdates", timeout=0,
-                 allowed_updates=["message", "edited_message"]).get("result", [])
-    if not updates:
-        print("Новых сообщений нет.")
-        return
-    last_id = updates[-1]["update_id"]
-    # сразу подтверждаем, чтобы при сбое не отвечать на одно сообщение дважды
-    tg("getUpdates", offset=last_id + 1, timeout=0)
+    offset = None
+    while time.time() - started < MAX_RUN_SECONDS:
+        params = {"timeout": 25, "allowed_updates": ["message", "edited_message"]}
+        if offset is not None:
+            params["offset"] = offset
+        try:
+            updates = http_json(f"https://api.telegram.org/bot{TG_TOKEN}/getUpdates",
+                                params, timeout=40).get("result", [])
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="ignore")[:200]
+            print(f"getUpdates HTTP {e.code}: {body}")
+            if e.code == 409:
+                print("КОНФЛИКТ: этого бота одновременно читает другая программа с тем же ключом.")
+            time.sleep(3)
+            continue
+        if updates:
+            offset = updates[-1]["update_id"] + 1
+            print(f"Получено сообщений: {len(updates)}")
+            handle(updates, started)
+    print("Цикл ожидания закончен.")
 
+
+def handle(updates, started):
     for u in updates:
         msg = u.get("message") or u.get("edited_message")
         if not msg or "text" not in msg:
