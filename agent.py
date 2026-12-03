@@ -242,6 +242,13 @@ def main():
         print("Бот ещё не настроен: нет TELEGRAM_BOT_TOKEN в Secrets. Пропускаю запуск.")
         return
     started = time.time()
+    try:
+        me = tg("getMe")["result"]
+        wh = tg("getWebhookInfo")["result"]
+        print(f"Бот: @{me.get('username')} | webhook: {wh.get('url') or 'нет'} | "
+              f"ожидает: {wh.get('pending_update_count')}")
+    except Exception as e:
+        print("Диагностика не удалась:", e)
     updates = tg("getUpdates", timeout=0).get("result", [])
     if not updates:
         print("Новых сообщений нет.")
